@@ -4,7 +4,7 @@ name: 'PR Build Check'
 # pull request fails before merge when the build is broken.
 #
 # Repos without package.json pass with a notice, so PHP-only themes and plugins
-# can call this too.
+# can call this too. Front-end linting and PHPCS are opt-in.
 
 on:
   workflow_call:
@@ -29,8 +29,72 @@ on:
         required: false
         type: string
         default: 'dist'
+      lint-command:
+        description: 'Command that lints the front-end source before the build, e.g. npm run lint. Empty skips it'
+        required: false
+        type: string
+        default: ''
+      phpcs:
+        description: 'Run PHPCS on the pull request, using phpcs.xml when present'
+        required: false
+        type: boolean
+        default: false
+      php-version:
+        description: 'PHP version for PHPCS'
+        required: false
+        type: string
+        default: '8.2'
+      phpcs-standard:
+        description: 'PHPCS coding standard (ignored if phpcs.xml exists)'
+        required: false
+        type: string
+        default: 'WordPress-Core'
 
 jobs:
+  phpcs:
+    name: 'PHPCS'
+    runs-on: ubuntu-latest
+    if: ${{ inputs.phpcs }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          coverage: none
+          tools: composer
+
+      - name: Install PHPCS & WPCS
+        run: |
+          if [ -f "composer.json" ]; then
+            composer install --no-interaction --prefer-dist
+          else
+            composer init --no-interaction --name="temp/lint"
+            composer config allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+            composer require --dev squizlabs/php_codesniffer:"^3.8" wp-coding-standards/wpcs:"^3.0"
+          fi
+
+      - name: Run PHPCS
+        env:
+          STANDARD: ${{ inputs.phpcs-standard }}
+        run: |
+          if [ -f "phpcs.xml" ] || [ -f "phpcs.xml.dist" ]; then
+            echo "::notice::Using project PHPCS configuration"
+            ./vendor/bin/phpcs .
+          else
+            case "$STANDARD" in
+              WordPress|WordPress-Core|WordPress-Extra|WordPress-Docs) ;;
+              *)
+                echo "::warning::Invalid PHPCS standard '$STANDARD', defaulting to WordPress-Core"
+                STANDARD="WordPress-Core"
+                ;;
+            esac
+            echo "::notice::Using $STANDARD standard"
+            ./vendor/bin/phpcs --standard="$STANDARD" --extensions=php --ignore=vendor,node_modules .
+          fi
+
   build:
     name: 'Build'
     runs-on: ubuntu-latest
@@ -70,6 +134,10 @@ jobs:
       - name: Install dependencies
         if: steps.detect.outputs.node == 'true'
         run: npm ci
+
+      - name: Lint front-end source
+        if: steps.detect.outputs.node == 'true' && inputs.lint-command != ''
+        run: ${{ inputs.lint-command }}
 
       - name: Build assets
         if: steps.detect.outputs.node == 'true'

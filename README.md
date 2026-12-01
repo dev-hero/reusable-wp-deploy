@@ -546,6 +546,22 @@ jobs:
       output-paths: dist/js dist/css
 ```
 
+### Linting Pull Requests
+
+Linting is off by default. To lint front-end source before the build and run PHPCS in a parallel job:
+
+```yaml
+jobs:
+  build:
+    uses: dev-hero/reusable-wp-deploy/.github/workflows/pr-build.yml@v1
+    with:
+      output-paths: dist/js dist/css
+      lint-command: npm run lint
+      phpcs: true
+```
+
+PHPCS uses the project's `phpcs.xml` or `phpcs.xml.dist` when present, the same as the deploy workflow's lint job, so a pull request fails on the same issues that would block the deploy.
+
 ### PR Build Check inputs
 
 | Input | Description | Required | Default |
@@ -554,6 +570,10 @@ jobs:
 | `node-version` | Node version used when `node-version-file` does not exist | No | `24` |
 | `build-command` | Command that builds the assets | No | `npm run build` |
 | `output-paths` | Space-separated paths that must exist after the build. Empty skips the check | No | `dist` |
+| `lint-command` | Command that lints the front-end source before the build. Empty skips it | No | `''` |
+| `phpcs` | Run PHPCS in a separate job | No | `false` |
+| `php-version` | PHP version for PHPCS | No | `8.2` |
+| `phpcs-standard` | PHPCS standard when the project has no `phpcs.xml` | No | `WordPress-Core` |
 
 ## Renovate → ClickUp
 
