@@ -27,6 +27,16 @@ on:
         required: false
         type: string
         default: 'wp-deploy-config.yml'
+      artifact-name:
+        description: 'Artifact from an earlier job in the same run (e.g. built assets) to add to the checkout before deploying. Empty deploys the checkout as-is'
+        required: false
+        type: string
+        default: ''
+      artifact-path:
+        description: 'Directory, relative to the project root, that the artifact is extracted into'
+        required: false
+        type: string
+        default: '.'
     secrets:
       SSH_PRIVATE_KEY:
         required: false
@@ -103,6 +113,13 @@ jobs:
       slack_icon: ${{ steps.config.outputs.slack_icon }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Download Build Artifact
+        if: ${{ inputs.artifact-name != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ inputs.artifact-path }}
 
       - name: Install Tools
         run: |
