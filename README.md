@@ -405,13 +405,59 @@ jobs:
 2. Add public key via Pressable SFTP settings
 3. Set secrets accordingly based on Pressable's SSH access details
 
-After each deploy the workflow runs `wp cache flush` over SSH, which clears the object cache and Batcache. To also purge the edge cache:
+SSH access uses the host `ssh.pressable.com`. Set `SSH_HOST` to the host only and `SSH_USER` to the site's SFTP/SSH username.
 
-1. In MyPressable, go to **API Applications** and create an application with the **Sites (Edit)** scope
-2. Add its credentials as the `PRESSABLE_API_CLIENT_ID` and `PRESSABLE_API_CLIENT_SECRET` secrets
-3. Add the `PRESSABLE_SITE_ID` variable to each environment. The ID is the number in the site's MyPressable URL
+#### Cache Clearing
 
-Without these, the edge cache purge is skipped.
+After each deploy the workflow clears Pressable's caches:
+
+| Cache | How it's cleared | Setup |
+|-------|------------------|-------|
+| Object cache and Batcache (page cache) | `wp cache flush` over SSH | None |
+| Edge cache (CDN) | Pressable API, `DELETE /v1/sites/{id}/edge-cache` | API application, see below |
+
+Without the API credentials and site ID, the edge cache step is skipped with a notice. A failed purge logs a warning and never fails the deploy.
+
+#### Pressable API Application
+
+One API application covers every site on a Pressable account, so create it once per account and share it across repositories.
+
+1. Sign in to MyPressable as the **account owner**. Collaborators can't create API applications
+2. Go to **User Settings → API Applications → Create New API Application**
+3. Name it for its purpose, for example `GitHub Actions – Deploy Cache Purge`
+4. Enable only **Sites → Edit**. Edge cache purging needs edit access; leave account, billing, collaborator and owner scopes off
+5. Save and copy the **Client ID** and **Client Secret**
+
+Pressable can't limit an application to specific sites; it can edit every site on the account. Saving any later change to the application revokes its tokens, which doesn't affect deploys because each run requests a new token.
+
+#### GitHub Secrets and Variables
+
+Store the credentials as **organization secrets** so every Pressable project shares them:
+
+1. Go to the organization's **Settings → Secrets and variables → Actions → New organization secret**
+2. Add `PRESSABLE_API_CLIENT_ID` and `PRESSABLE_API_CLIENT_SECRET`
+3. Set **Repository access** to **Selected repositories** and add only the Pressable projects. Anyone who can edit workflows in those repositories can use the credentials
+
+Caller workflows that pass `secrets: inherit` forward the organization secrets automatically. Environment and repository secrets with the same names take precedence, so a project on a different Pressable account can override them.
+
+Then, in each project repository, add the `PRESSABLE_SITE_ID` variable to every environment (**Settings → Environments**). The ID is the number in the site's MyPressable URL, for example `my.pressable.com/sites/1219162`. Staging and production sites have different IDs.
+
+#### Testing the Credentials
+
+To check the credentials locally without saving the secret to shell history:
+
+```bash
+read "CID?Client ID: "; read -s "CSEC?Client Secret: "; echo
+read "SITE?Site ID: "
+TOKEN=$(curl -sSf -X POST https://my.pressable.com/auth/token \
+  --form grant_type=client_credentials --form "client_id=$CID" --form "client_secret=$CSEC" \
+  | jq -r .access_token)
+curl -sS -X DELETE "https://my.pressable.com/v1/sites/$SITE/edge-cache" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"; echo
+unset CID CSEC TOKEN
+```
+
+A successful purge returns `{"message":"Success","data":null,"errors":null}`. HTTP 403 means the application is missing the **Sites → Edit** scope.
 
 ## Branch → Environment Mapping
 
