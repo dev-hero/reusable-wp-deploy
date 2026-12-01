@@ -21,6 +21,7 @@ Reusable workflow: [`.github/workflows/wordpress-deploy.yml`](.github/workflows/
 
 - **Multi-host support**: Kinsta, WP Engine, Pressable, and generic WordPress hosts
 - **Project type detection**: Automatically deploys to correct directory (themes/plugins/mu-plugins)
+- **Built asset handoff**: Deploys files built by the caller's own build job, passed in as an artifact
 - **PHP linting**: PHPCS with configurable WordPress Coding Standards
 - **Environment-based deployments**: Development, staging, and production
 - **Automatic cache clearing**: Host-specific cache purging after deploy
@@ -199,6 +200,8 @@ Anything a site writes into the theme or plugin directory at runtime, such as ge
 | `phpcs-standard` | PHPCS coding standard (see below) | No | `WordPress-Core` |
 | `skip-lint` | Skip linting step entirely | No | `false` |
 | `config-file` | Path to config file | No | `wp-deploy-config.yml` |
+| `artifact-name` | Artifact from an earlier job in the same run to add to the checkout before deploying. See [Deploying Built Assets](#deploying-built-assets) | No | empty |
+| `artifact-path` | Directory the artifact is extracted into, relative to the project root | No | `.` |
 
 ### Example with Custom Inputs
 
@@ -225,6 +228,43 @@ jobs:
       skip-lint: true
     secrets: inherit
 ```
+
+### Deploying Built Assets
+
+This workflow does not build anything; it deploys the repository checkout. A project that compiles CSS or JavaScript runs its own build job in the caller workflow, uploads the output as an artifact, and passes the artifact's name in `artifact-name`. The deploy job downloads it into `artifact-path` before connecting to the server, so built files can stay out of git.
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: build
+    uses: dev-hero/reusable-wp-deploy/.github/workflows/wordpress-deploy.yml@v1
+    with:
+      environment: ${{ github.event.inputs.environment || (github.ref_name == 'main' && 'production') || (github.ref_name == 'staging' && 'staging') || 'development' }}
+      artifact-name: build
+      artifact-path: dist
+    secrets: inherit
+```
+
+- `upload-artifact` stores the contents of a single directory without the directory itself, so `path: dist/` pairs with `artifact-path: dist`.
+- If the build job fails, the deploy job does not run. If the artifact is missing, the deploy job fails before connecting to the server. Either way the site keeps its current files. Deploying without the built files would delete them from the server, because rsync runs with `--delete`.
+- Add source files and build configuration (`src/`, `package.json`, `webpack.config.js` and similar) to `excludes` in `wp-deploy-config.yml`. Do not exclude the artifact's directory.
 
 ## Linting Standards
 
