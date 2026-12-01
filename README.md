@@ -108,12 +108,15 @@ These can be set as either variables or secrets (variables take precedence):
 |----------|-------------|---------|
 | `SSH_PORT` | SSH port. Can also be a secret | `22` |
 | `HOST_TYPE` | Override host type from config | Value from `wp-deploy-config.yml` |
+| `PRESSABLE_SITE_ID` | Pressable site ID, used to purge the edge cache | None |
 
 #### Optional Secrets
 
 | Secret | Description |
 |--------|-------------|
 | `SLACK_WEBHOOK` | Slack incoming webhook URL for notifications |
+| `PRESSABLE_API_CLIENT_ID` | Pressable API application client ID, used to purge the edge cache |
+| `PRESSABLE_API_CLIENT_SECRET` | Pressable API application client secret |
 
 ### 4. Set Up Environments (Recommended)
 
@@ -402,6 +405,14 @@ jobs:
 2. Add public key via Pressable SFTP settings
 3. Set secrets accordingly based on Pressable's SSH access details
 
+After each deploy the workflow runs `wp cache flush` over SSH, which clears the object cache and Batcache. To also purge the edge cache:
+
+1. In MyPressable, go to **API Applications** and create an application with the **Sites (Edit)** scope
+2. Add its credentials as the `PRESSABLE_API_CLIENT_ID` and `PRESSABLE_API_CLIENT_SECRET` secrets
+3. Add the `PRESSABLE_SITE_ID` variable to each environment. The ID is the number in the site's MyPressable URL
+
+Without these, the edge cache purge is skipped.
+
 ## Branch → Environment Mapping
 
 By default, the caller workflow maps branches to environments:
@@ -453,6 +464,7 @@ When `SLACK_WEBHOOK` is configured, notifications include:
 
 - Verify `HOST_TYPE` variable or `project.host` in config matches your host
 - Some hosts require WP-CLI to be available on the server
+- On Pressable, the edge cache is only purged when the Pressable API secrets and `PRESSABLE_SITE_ID` are set. See [Pressable](#pressable)
 
 ## PR Build Check
 
