@@ -50,6 +50,10 @@ on:
         required: false
       SLACK_WEBHOOK:
         required: false
+      PRESSABLE_API_CLIENT_ID:
+        required: false
+      PRESSABLE_API_CLIENT_SECRET:
+        required: false
 
 jobs:
   lint:
@@ -301,17 +305,46 @@ jobs:
               echo "::warning::WP Engine cache clear command not available"
               ;;
             pressable)
-              # Pressable's WP-CLI has no pressable command; flush the object
-              # cache. The page cache is purged from the MyPressable dashboard.
+              # Pressable's WP-CLI has no pressable command. Flushing the object
+              # cache also clears Batcache; the edge cache needs the Pressable API.
               $SSH_CMD "wp cache flush" || \
               echo "::warning::WP-CLI cache flush not available"
-              echo "::notice::Purge Pressable's page cache from the MyPressable dashboard if pages still show old assets."
               ;;
             *)
               $SSH_CMD "wp cache flush" 2>/dev/null || \
               echo "::warning::WP-CLI cache flush not available"
               ;;
           esac
+
+      - name: Purge Pressable Edge Cache
+        if: ${{ steps.config.outputs.host_type == 'pressable' }}
+        continue-on-error: true
+        env:
+          CLIENT_ID: ${{ secrets.PRESSABLE_API_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.PRESSABLE_API_CLIENT_SECRET }}
+          SITE_ID: ${{ vars.PRESSABLE_SITE_ID }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ] || [ -z "$SITE_ID" ]; then
+            echo "::notice::Skipping edge cache purge; set PRESSABLE_API_CLIENT_ID, PRESSABLE_API_CLIENT_SECRET and PRESSABLE_SITE_ID to enable it."
+            exit 0
+          fi
+
+          TOKEN=$(curl -sSf -X POST https://my.pressable.com/auth/token \
+            --form grant_type=client_credentials \
+            --form "client_id=$CLIENT_ID" \
+            --form "client_secret=$CLIENT_SECRET" | jq -r '.access_token // empty')
+
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::Could not get a Pressable API token"
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+
+          curl -sSf -X DELETE "https://my.pressable.com/v1/sites/${SITE_ID}/edge-cache" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" > /dev/null \
+            && echo "::notice::Pressable edge cache purged for site $SITE_ID" \
+            || { echo "::warning::Pressable edge cache purge failed"; exit 1; }
 
   notify:
     name: 'Notify'
