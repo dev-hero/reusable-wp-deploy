@@ -173,14 +173,16 @@ These are always excluded (in addition to your custom excludes):
 
 - `.git*`, `.github*`
 - `node_modules/`
-- `vendor/`
+- `vendor/` at the project root only. Folders named `vendor` deeper in the project, such as `js/vendor/` or `includes/vendor/`, are deployed
 - `wp-deploy-config.yml`
 - `phpcs.xml`, `phpcs.xml.dist`
 - `composer.json`, `composer.lock`
 - `.editorconfig`
 - `.zencoder`, `.cursor`, `.vscode`, `.idea`
 
-`vendor/` is always excluded, so a plugin that needs Composer packages at runtime will not have them on the server.
+The root `vendor/` is always excluded, so a plugin that needs Composer packages at runtime will not have them on the server.
+
+Before v1.1.1, `vendor` was excluded at any depth. Combined with `--delete-excluded`, a deploy removed nested folders such as `js/vendor/` or `includes/vendor/` from the server. A project with a nested `vendor` folder that deployed on an earlier version gets those files back on its next deploy.
 
 ### Files Removed on the Server
 
